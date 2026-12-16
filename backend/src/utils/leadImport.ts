@@ -87,3 +87,18 @@ export const getBlankFieldUpdates = (
 
 export const isSameEmail = (a: string, b: string): boolean =>
   a.trim().toLowerCase() === b.trim().toLowerCase()
+
+export const getNameKey = (lead: { firstName: string; lastName: string }): string =>
+  `${lead.firstName.trim().toLowerCase()}_${lead.lastName.trim().toLowerCase()}`
+
+// Merges rows of one import that describe the same person (same name and email).
+// The first row wins; later rows only fill its blank fields.
+export const mergeDuplicateLeads = (leads: ImportLead[]): ImportLead[] => {
+  const merged = new Map<string, ImportLead>()
+  for (const lead of leads) {
+    const key = `${getNameKey(lead)}_${lead.email.toLowerCase()}`
+    const first = merged.get(key)
+    merged.set(key, first ? { ...first, ...getBlankFieldUpdates(first, lead) } : lead)
+  }
+  return [...merged.values()]
+}

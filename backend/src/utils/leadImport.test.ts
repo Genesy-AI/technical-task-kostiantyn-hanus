@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { getBlankFieldUpdates, isSameEmail, normalizeLead } from './leadImport'
+import { getBlankFieldUpdates, isSameEmail, mergeDuplicateLeads, normalizeLead } from './leadImport'
 
 const base = { firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com' }
 
@@ -94,5 +94,34 @@ describe('isSameEmail', () => {
   it('ignores case and padding', () => {
     expect(isSameEmail('Ada@Example.com ', 'ada@example.com')).toBe(true)
     expect(isSameEmail('ada@example.com', 'ada@other.com')).toBe(false)
+  })
+})
+
+describe('mergeDuplicateLeads', () => {
+  it('merges rows with the same name and email, keeping first values and filling blanks', () => {
+    const merged = mergeDuplicateLeads([
+      normalizeLead({ ...base, jobTitle: 'CTO' }),
+      normalizeLead({ firstName: 'Bob', lastName: 'Ray', email: 'bob@example.com' }),
+      normalizeLead({
+        firstName: 'ADA',
+        lastName: 'lovelace',
+        email: 'Ada@Example.com',
+        jobTitle: 'CEO',
+        yearsAtCompany: 3,
+      }),
+    ])
+    expect(merged).toEqual([
+      normalizeLead({ ...base, jobTitle: 'CTO', yearsAtCompany: 3 }),
+      normalizeLead({ firstName: 'Bob', lastName: 'Ray', email: 'bob@example.com' }),
+    ])
+  })
+
+  it('keeps people who share only a name or only an email', () => {
+    const leads = [
+      normalizeLead(base),
+      normalizeLead({ ...base, email: 'other@example.com' }),
+      normalizeLead({ ...base, firstName: 'Bob' }),
+    ]
+    expect(mergeDuplicateLeads(leads)).toEqual(leads)
   })
 })

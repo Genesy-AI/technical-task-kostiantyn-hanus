@@ -61,7 +61,11 @@ export const MessageTemplateModal: FC<MessageTemplateModalProps> = ({
           result.errors.length === 1
             ? `${result.errors.length} lead had errors`
             : `${result.errors.length} leads had errors`
-        toast.success(`${successMessage}, but ${errorMessage}. Check details below.`)
+        if (result.generatedCount === 0) {
+          toast.error(`No messages generated: ${errorMessage}. Check details below.`)
+        } else {
+          toast.success(`${successMessage}, but ${errorMessage}. Check details below.`)
+        }
       }
     },
     onError: () => {

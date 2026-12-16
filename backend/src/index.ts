@@ -3,7 +3,13 @@ import { Connection, Client } from '@temporalio/client'
 import { verifyEmailWorkflow } from './workflows'
 import { generateMessageFromTemplate } from './utils/messageGenerator'
 import { isAcceptableCountryCode } from './utils/countryCodes'
-import { getBlankFieldUpdates, isSameEmail, normalizeLead } from './utils/leadImport'
+import {
+  getBlankFieldUpdates,
+  getNameKey,
+  isSameEmail,
+  mergeDuplicateLeads,
+  normalizeLead,
+} from './utils/leadImport'
 import { runTemporalWorker } from './worker'
 import { prisma } from './db'
 const app = express()
@@ -212,23 +218,21 @@ app.post('/leads/bulk', async (req: Request, res: Response) => {
       },
     })
 
-    const getNameKey = (lead: { firstName: string; lastName: string }) =>
-      `${lead.firstName.trim().toLowerCase()}_${lead.lastName.trim().toLowerCase()}`
-
     const existingLeadsByName = new Map<string, typeof existingLeads>()
     for (const lead of existingLeads) {
       const key = getNameKey(lead)
       existingLeadsByName.set(key, [...(existingLeadsByName.get(key) ?? []), lead])
     }
 
+    const uniqueLeads = mergeDuplicateLeads(validLeads.map(normalizeLead))
+
     let importedCount = 0
     let updatedCount = 0
-    let duplicatesSkipped = 0
+    let duplicatesSkipped = validLeads.length - uniqueLeads.length
     const errors: Array<{ lead: any; error: string }> = []
 
-    for (const lead of validLeads) {
+    for (const incoming of uniqueLeads) {
       try {
-        const incoming = normalizeLead(lead)
         const sameNameLeads = existingLeadsByName.get(getNameKey(incoming))
 
         if (!sameNameLeads) {
@@ -247,12 +251,10 @@ app.post('/leads/bulk', async (req: Request, res: Response) => {
         }
 
         await prisma.lead.update({ where: { id: existing.id }, data: updates })
-        // Keep the local copy current in case the same lead appears again in this import.
-        Object.assign(existing, updates)
         updatedCount++
       } catch (error) {
         errors.push({
-          lead: lead,
+          lead: incoming,
           error: error instanceof Error ? error.message : 'Unknown error',
         })
       }
