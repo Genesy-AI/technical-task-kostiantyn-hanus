@@ -1,3 +1,4 @@
+import './env'
 import express, { Request, Response } from 'express'
 import { Connection, Client } from '@temporalio/client'
 import { verifyEmailWorkflow } from './workflows'
@@ -10,6 +11,7 @@ import {
   mergeDuplicateLeads,
   normalizeLead,
 } from './utils/leadImport'
+import { startPhoneEnrichment } from './phoneEnrichment/start'
 import { runTemporalWorker } from './worker'
 import { prisma } from './db'
 const app = express()
@@ -336,6 +338,37 @@ app.post('/leads/verify-emails', async (req: Request, res: Response) => {
   } catch (error) {
     console.error('Error verifying emails:', error)
     res.status(500).json({ error: 'Failed to verify emails' })
+  }
+})
+
+app.post('/leads/enrich-phones', async (req: Request, res: Response) => {
+  if (!req.body || typeof req.body !== 'object') {
+    return res.status(400).json({ error: 'Request body is required and must be valid JSON' })
+  }
+
+  const { leadIds } = req.body as { leadIds?: number[] }
+
+  if (!Array.isArray(leadIds) || leadIds.length === 0) {
+    return res.status(400).json({ error: 'leadIds must be a non-empty array' })
+  }
+
+  try {
+    const connection = await Connection.connect({ address: 'localhost:7233' })
+    try {
+      const client = new Client({ connection, namespace: 'default' })
+      const result = await startPhoneEnrichment(
+        client,
+        leadIds.map((id) => Number(id))
+      )
+
+      if (!result) return res.status(404).json({ error: 'No leads found with the provided IDs' })
+      res.status(202).json(result)
+    } finally {
+      await connection.close()
+    }
+  } catch (error) {
+    console.error('Error enriching phones:', error)
+    res.status(500).json({ error: 'Failed to enrich phones' })
   }
 })
 

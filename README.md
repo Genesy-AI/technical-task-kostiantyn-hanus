@@ -57,6 +57,8 @@ Set the provided `ANTHROPIC_API_KEY` in your shell before running the project:
 export ANTHROPIC_API_KEY="your-provided-key"
 ```
 
+Phone enrichment needs the provider keys. Add `ORION_API_KEY`, `ASTRA_API_KEY` and `NIMBUS_API_KEY` to `backend/.env` (see `backend/.env.sample`; the values are under [Provider APIs](#provider-apis)). A provider without a key is reported as failed and the next one is tried.
+
 **Backend (one‑time)**
 
 ```zsh

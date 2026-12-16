@@ -1,4 +1,6 @@
 import { NativeConnection, Worker } from '@temporalio/worker'
+import { PHONE_PROVIDERS } from './phoneEnrichment/config'
+import { getMaxRequestsPerSecond } from './phoneEnrichment/providers'
 import * as activities from './workflows/activities'
 
 export async function runTemporalWorker() {
@@ -6,7 +8,7 @@ export async function runTemporalWorker() {
     address: 'localhost:7233',
   })
   try {
-    const worker = await Worker.create({
+    const mainWorker = await Worker.create({
       connection,
       namespace: 'default',
       taskQueue: 'myQueue',
@@ -14,7 +16,21 @@ export async function runTemporalWorker() {
       activities,
     })
 
-    await worker.run()
+    // One activity-only worker per phone provider. Temporal enforces maxTaskQueueActivitiesPerSecond
+    // on the server, so the limit holds however many backend instances are running.
+    const phoneWorkers = await Promise.all(
+      PHONE_PROVIDERS.map(({ id, taskQueue }) =>
+        Worker.create({
+          connection,
+          namespace: 'default',
+          taskQueue,
+          activities: { lookupPhone: activities.lookupPhone },
+          maxTaskQueueActivitiesPerSecond: getMaxRequestsPerSecond(id),
+        })
+      )
+    )
+
+    await Promise.all([mainWorker, ...phoneWorkers].map((worker) => worker.run()))
   } finally {
     await connection.close()
   }
