@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { parseCsv, isValidEmail } from './csvParser'
+import { isValidCountryCode } from './countryCodes'
+import { readFileSync } from 'fs'
+import { resolve } from 'path'
 
 describe('isValidEmail', () => {
   it('should return true for valid email addresses', () => {
@@ -222,5 +225,45 @@ Jane,Johnson,jane@example.com`
     expect(result[0].lastName).toBe('Doe')
     expect(result[0].email).toBe('john@example.com')
     expect(result[0].isValid).toBe(true)
+  })
+})
+
+describe('parseCsv country code validation', () => {
+  const header = 'firstName,lastName,email,countryCode'
+
+  it('normalizes a valid country code to uppercase', () => {
+    const [lead] = parseCsv(`${header}\nJohn,Doe,john@example.com, us `)
+
+    expect(lead.countryCode).toBe('US')
+    expect(lead.isValid).toBe(true)
+  })
+
+  it.each(['XXX', '12', 'ZZ', 'U'])('marks a row with invalid country code "%s" as invalid', (code) => {
+    const [lead] = parseCsv(`${header}\nJohn,Doe,john@example.com,${code}`)
+
+    expect(lead.isValid).toBe(false)
+    expect(lead.errors).toContain(`Invalid country code "${code}"`)
+  })
+
+  it('accepts a row without a country code', () => {
+    const [lead] = parseCsv(`${header}\nJohn,Doe,john@example.com,`)
+
+    expect(lead.countryCode).toBeUndefined()
+    expect(lead.isValid).toBe(true)
+  })
+
+  it('rejects every invalid country code in docs/leads-with-errors.csv', () => {
+    const content = readFileSync(resolve(__dirname, '../../../docs/leads-with-errors.csv'), 'utf8')
+
+    const leads = parseCsv(content)
+    const byRow = (row: number) => leads.find((lead) => lead.rowIndex === row)!
+
+    for (const row of [6, 11, 14, 16, 18]) {
+      expect(byRow(row).isValid).toBe(false)
+      expect(byRow(row).errors.some((error) => error.startsWith('Invalid country code'))).toBe(true)
+    }
+    for (const lead of leads.filter((l) => l.isValid)) {
+      expect(lead.countryCode === undefined || isValidCountryCode(lead.countryCode)).toBe(true)
+    }
   })
 })
