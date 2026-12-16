@@ -1,17 +1,19 @@
 import Papa from 'papaparse'
-import { isValidCountryCode, normalizeCountryCode } from './countryCodes'
+import { isValidCountryCode } from './countryCodes'
+import type { LeadsBulkImportInput } from '../api/types/leads/bulkImport'
+import { LEAD_FIELDS } from './leadFields'
 
-export interface CsvLead {
-  firstName: string
-  lastName: string
-  email: string
-  jobTitle?: string
-  countryCode?: string
-  companyName?: string
+export type CsvLead = LeadsBulkImportInput['leads'][number] & {
   isValid: boolean
   errors: string[]
+  // Optional values that were dropped. The lead can still be imported.
+  warnings: string[]
   rowIndex: number
 }
+
+// Headers match field keys regardless of case, spaces and punctuation.
+const normalizeHeader = (header: string) => header.toLowerCase().replace(/[^a-z]/g, '')
+const FIELDS_BY_HEADER = new Map(LEAD_FIELDS.map((field) => [normalizeHeader(field.key), field]))
 
 export const isValidEmail = (email: string): boolean => {
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -50,30 +52,18 @@ export const parseCsv = (content: string): CsvLead[] => {
     if (Object.values(row).every((value) => !value)) return
 
     const lead: Partial<CsvLead> = { rowIndex: index + 2 }
+    const warnings: string[] = []
 
     Object.entries(row).forEach(([header, value]) => {
-      const normalizedHeader = header.toLowerCase().replace(/[^a-z]/g, '')
-      const trimmedValue = value?.trim() || ''
+      const field = FIELDS_BY_HEADER.get(normalizeHeader(header))
+      const trimmedValue = value?.trim()
+      if (!field || !trimmedValue) return
 
-      switch (normalizedHeader) {
-        case 'firstname':
-          lead.firstName = trimmedValue
-          break
-        case 'lastname':
-          lead.lastName = trimmedValue
-          break
-        case 'email':
-          lead.email = trimmedValue
-          break
-        case 'jobtitle':
-          lead.jobTitle = trimmedValue || undefined
-          break
-        case 'countrycode':
-          lead.countryCode = trimmedValue ? normalizeCountryCode(trimmedValue) : undefined
-          break
-        case 'companyname':
-          lead.companyName = trimmedValue || undefined
-          break
+      const result = field.parse ? field.parse(trimmedValue) : { value: trimmedValue }
+      if ('warning' in result) {
+        warnings.push(result.warning)
+      } else {
+        Object.assign(lead, { [field.key]: result.value })
       }
     })
 
@@ -100,6 +90,7 @@ export const parseCsv = (content: string): CsvLead[] => {
       email: lead.email || '',
       isValid: errors.length === 0,
       errors,
+      warnings,
     } as CsvLead)
   })
 

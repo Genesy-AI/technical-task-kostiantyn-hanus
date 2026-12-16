@@ -1,9 +1,14 @@
 import { FC, useState, useRef, useCallback, useMemo, useEffect } from 'react'
 import { createPortal } from 'react-dom'
+import { pick } from 'lodash'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { api } from '../api'
 import { CsvLead, parseCsv } from '../utils/csvParser'
+import { LEAD_FIELD_KEYS, LEAD_FIELDS } from '../utils/leadFields'
+
+const REQUIRED_HEADERS = LEAD_FIELDS.filter((field) => field.required).map((field) => field.key)
+const OPTIONAL_HEADERS = LEAD_FIELDS.filter((field) => !field.required).map((field) => field.key)
 
 interface CsvImportModalProps {
   isOpen: boolean
@@ -93,21 +98,20 @@ export const CsvImportModal: FC<CsvImportModalProps> = ({ isOpen, onClose }) => 
     mutationFn: async (leads: CsvLead[]) => {
       const validLeads = leads.filter((lead) => lead.isValid)
 
-      const leadsToImport = validLeads.map((lead) => ({
-        firstName: lead.firstName,
-        lastName: lead.lastName,
-        email: lead.email,
-        jobTitle: lead.jobTitle || undefined,
-        countryCode: lead.countryCode || undefined,
-        companyName: lead.companyName || undefined,
-      }))
+      const leadsToImport = validLeads.map((lead) => pick(lead, LEAD_FIELD_KEYS))
 
       return api.leads.bulkImport({ leads: leadsToImport })
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['leads', 'getMany'] })
 
-      let message = `Successfully imported ${data.importedCount} leads!`
+      let message =
+        data.importedCount === 0
+          ? 'No new leads imported'
+          : `Successfully imported ${data.importedCount} leads!`
+      if (data.updatedCount > 0) {
+        message += ` (${data.updatedCount} existing updated)`
+      }
       if (data.duplicatesSkipped > 0) {
         message += ` (${data.duplicatesSkipped} duplicates skipped)`
       }
@@ -237,8 +241,8 @@ export const CsvImportModal: FC<CsvImportModalProps> = ({ isOpen, onClose }) => 
                     </button>
                   </p>
                   <p className="text-sm text-gray-500">
-                    CSV must include: firstName, lastName, email (required). Optional: jobTitle, countryCode,
-                    companyName
+                    CSV must include: {REQUIRED_HEADERS.join(', ')} (required). Optional:{' '}
+                    {OPTIONAL_HEADERS.join(', ')}
                   </p>
                 </div>
               )}
@@ -288,7 +292,16 @@ export const CsvImportModal: FC<CsvImportModalProps> = ({ isOpen, onClose }) => 
                         Company
                       </th>
                       <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">
-                        Errors
+                        Phone
+                      </th>
+                      <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">
+                        Years at Company
+                      </th>
+                      <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">
+                        LinkedIn
+                      </th>
+                      <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">
+                        Issues
                       </th>
                     </tr>
                   </thead>
@@ -313,7 +326,22 @@ export const CsvImportModal: FC<CsvImportModalProps> = ({ isOpen, onClose }) => 
                         <td className="px-3 py-2 text-sm text-gray-900">{lead.email || '-'}</td>
                         <td className="px-3 py-2 text-sm text-gray-900">{lead.countryCode || '-'}</td>
                         <td className="px-3 py-2 text-sm text-gray-900">{lead.companyName || '-'}</td>
-                        <td className="px-3 py-2 text-sm text-red-600">{lead.errors.join(', ') || '-'}</td>
+                        <td className="px-3 py-2 text-sm text-gray-900">{lead.phoneNumber || '-'}</td>
+                        <td className="px-3 py-2 text-sm text-gray-900">{lead.yearsAtCompany ?? '-'}</td>
+                        <td className="px-3 py-2 text-sm text-gray-900 break-all">
+                          {lead.linkedinUrl || '-'}
+                        </td>
+                        <td className="px-3 py-2 text-sm">
+                          {lead.errors.length > 0 && (
+                            <div className="text-red-600">{lead.errors.join(', ')}</div>
+                          )}
+                          {lead.warnings.map((warning) => (
+                            <div key={warning} className="text-amber-700">
+                              {warning}
+                            </div>
+                          ))}
+                          {lead.errors.length === 0 && lead.warnings.length === 0 && '-'}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
