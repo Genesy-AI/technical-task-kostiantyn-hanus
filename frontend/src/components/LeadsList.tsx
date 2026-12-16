@@ -8,8 +8,22 @@ import {
   hasPendingVerification,
   trackVerificationProgress,
 } from '../utils/emailVerification'
+import {
+  emptyPhoneProgress,
+  getPhoneCell,
+  hasPendingPhoneEnrichment,
+  PhoneCell,
+  trackPhoneProgress,
+} from '../utils/phoneEnrichment'
 import { MessageTemplateModal } from './MessageTemplateModal'
 import { CsvImportModal } from './CsvImportModal'
+
+const PHONE_TONE_CLASSES: Record<PhoneCell['tone'], string> = {
+  default: 'text-gray-900',
+  pending: 'text-blue-700 animate-pulse',
+  muted: 'text-gray-500',
+  error: 'text-red-700',
+}
 
 export const LeadsList: FC = () => {
   const [selectedLeads, setSelectedLeads] = useState<number[]>([])
@@ -22,8 +36,9 @@ export const LeadsList: FC = () => {
     queryKey: ['leads', 'getMany'],
     queryFn: async () => api.leads.getMany(),
     retry: false,
-    // Email verification runs in the background: poll while any lead is still pending.
-    refetchInterval: (query) => (hasPendingVerification(query.state.data) ? 2000 : false),
+    // Email verification and phone enrichment run in the background: poll while any lead is pending.
+    refetchInterval: ({ state: { data } }) =>
+      hasPendingVerification(data) || hasPendingPhoneEnrichment(data) ? 2000 : false,
   })
 
   // Report the outcome once, when every lead of the running verification batch has finished.
@@ -44,6 +59,23 @@ export const LeadsList: FC = () => {
     else toast.success(message)
   }, [leads.data])
 
+  // Same for phone enrichment.
+  const phoneProgress = useRef(emptyPhoneProgress())
+  useEffect(() => {
+    if (!leads.data) return
+    const { state, summary } = trackPhoneProgress(phoneProgress.current, leads.data)
+    phoneProgress.current = state
+    if (!summary) return
+
+    const parts = [
+      summary.found && `${summary.found} found`,
+      summary.noData && `${summary.noData} no data`,
+      summary.failed && `${summary.failed} failed`,
+    ].filter(Boolean)
+    const message = `Phone enrichment finished: ${parts.join(', ')}`
+    if (summary.failed > 0) toast.error(message)
+    else toast.success(message)
+  }, [leads.data])
 
   const deleteLeadsMutation = useMutation({
     mutationFn: async (ids: number[]) => api.leads.deleteMany({ ids }),
@@ -78,6 +110,29 @@ export const LeadsList: FC = () => {
     onError: () => {
       setIsEnrichDropdownOpen(false)
       toast.error('Failed to verify emails. Please try again.')
+    }
+  })
+
+  const enrichPhonesMutation = useMutation({
+    mutationFn: async (ids: number[]) => api.leads.enrichPhones({ leadIds: ids }),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['leads', 'getMany'] })
+      setIsEnrichDropdownOpen(false)
+      const skipped = data.skippedCount > 0 ? `${data.skippedCount} already had a phone number` : ''
+      if (data.startedCount > 0) {
+        const started =
+          data.startedCount === 1 ? 'Searching 1 phone number…' : `Searching ${data.startedCount} phone numbers…`
+        toast.success(skipped ? `${started} (${skipped})` : started)
+      } else if (skipped) {
+        toast(`Nothing to search: ${skipped}`)
+      }
+      for (const failure of data.errors) {
+        toast.error(`Could not start phone enrichment for ${failure.leadName}: ${failure.error}`)
+      }
+    },
+    onError: () => {
+      setIsEnrichDropdownOpen(false)
+      toast.error('Failed to enrich phones. Please try again.')
     }
   })
 
@@ -187,6 +242,18 @@ export const LeadsList: FC = () => {
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 12H8m8 0a8 8 0 11-16 0 8 8 0 0116 0zm-8 0V4" />
                         </svg>
                         Verify Email
+                      </div>
+                    </button>
+                    <button
+                      onClick={() => enrichPhonesMutation.mutate(selectedLeads)}
+                      disabled={enrichPhonesMutation.isPending}
+                      className="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    >
+                      <div className="flex items-center">
+                        <svg className="mr-3 h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
+                        </svg>
+                        Enrich Phone
                       </div>
                     </button>
                     <button
@@ -320,12 +387,20 @@ export const LeadsList: FC = () => {
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     <div className="text-sm text-gray-900">{lead.companyName || '-'}</div>
+                    {lead.companyWebsite && (
+                      <div className="text-xs text-gray-500">{lead.companyWebsite}</div>
+                    )}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     <div className="text-sm text-gray-900">{lead.countryCode || '-'}</div>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="text-sm text-gray-900">{lead.phoneNumber || '-'}</div>
+                    <div
+                      className={`text-sm ${PHONE_TONE_CLASSES[getPhoneCell(lead).tone]}`}
+                      title={getPhoneCell(lead).title}
+                    >
+                      {getPhoneCell(lead).text}
+                    </div>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     <div className="text-sm text-gray-900">{lead.yearsAtCompany ?? '-'}</div>

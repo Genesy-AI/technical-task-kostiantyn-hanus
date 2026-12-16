@@ -1,4 +1,5 @@
 import type { EmailVerificationStatus } from '../../../utils/emailVerification'
+import type { PhoneEnrichmentStatus, PhoneEnrichmentStep } from '../../../utils/phoneEnrichment'
 
 export type LeadsGetManyInput = undefined
 
@@ -19,4 +20,6 @@ export type LeadsGetManyOutput = {
   message: string | null
   emailVerified: boolean | null
   emailVerificationStatus: EmailVerificationStatus | null
+  phoneEnrichmentStatus: PhoneEnrichmentStatus | null
+  phoneEnrichmentSteps: PhoneEnrichmentStep[] | null
 }[]

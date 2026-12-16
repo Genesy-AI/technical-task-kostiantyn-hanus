@@ -75,6 +75,8 @@ const apiMutationsOptions = (queryClient: QueryClient) =>
             message: null,
             emailVerified: null,
             emailVerificationStatus: null,
+            phoneEnrichmentStatus: null,
+            phoneEnrichmentSteps: null,
             ...input,
           }
           const newLeads: ApiOutput<typeof api.leads.getMany> = [...(previousValue ?? []), newLead]
