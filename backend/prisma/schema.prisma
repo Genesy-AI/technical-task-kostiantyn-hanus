@@ -17,10 +17,13 @@ model lead {
   jobTitle    String?
   countryCode String?
   companyName String?
+  companyWebsite String?
   phoneNumber String?
   yearsAtCompany Int?
   linkedinUrl String?
   message     String?
   emailVerified Boolean?
   emailVerificationStatus String?
+  phoneEnrichmentStatus String?
+  phoneEnrichmentSteps Json?
 }

@@ -1,6 +1,7 @@
 import { LeadsCreateInput, LeadsCreateOutput } from '../types/leads/create'
 import { LeadsDeleteInput, LeadsDeleteOutput } from '../types/leads/delete'
 import { LeadsDeleteManyInput, LeadsDeleteManyOutput } from '../types/leads/deleteMany'
+import { LeadsEnrichPhonesInput, LeadsEnrichPhonesOutput } from '../types/leads/enrichPhones'
 import { LeadsGenerateMessagesInput, LeadsGenerateMessagesOutput } from '../types/leads/generateMessages'
 import { LeadsGetManyInput, LeadsGetManyOutput } from '../types/leads/getMany'
 import { LeadsGetOneInput, LeadsGetOneOutput } from '../types/leads/getOne'
@@ -22,4 +23,5 @@ export const leadsApi = {
   ),
   bulkImport: endpoint<LeadsBulkImportOutput, LeadsBulkImportInput>('post', '/leads/bulk'),
   verifyEmails: endpoint<LeadsVerifyEmailsOutput, LeadsVerifyEmailsInput>('post', '/leads/verify-emails'),
+  enrichPhones: endpoint<LeadsEnrichPhonesOutput, LeadsEnrichPhonesInput>('post', '/leads/enrich-phones'),
 } as const satisfies ApiModule

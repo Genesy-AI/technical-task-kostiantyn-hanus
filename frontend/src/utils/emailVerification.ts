@@ -1,3 +1,5 @@
+import { BatchProgress, trackBatchProgress } from './batchProgress'
+
 export type EmailVerificationStatus = 'PENDING' | 'VERIFIED' | 'INVALID' | 'FAILED'
 
 type LeadVerification = {
@@ -19,39 +21,23 @@ export const hasPendingVerification = (leads: LeadVerification[] | undefined): b
 
 export type VerificationSummary = { verified: number; invalid: number; failed: number }
 
-export type VerificationProgress = {
-  // Leads seen as PENDING on the previous poll.
-  pendingIds: Set<number>
-  // Outcomes of leads that finished since the batch started.
-  finished: VerificationSummary
-}
+export type VerificationProgress = BatchProgress<keyof VerificationSummary>
 
 export const emptyVerificationProgress = (): VerificationProgress => ({
   pendingIds: new Set(),
   finished: { verified: 0, invalid: 0, failed: 0 },
 })
 
-// Accumulates outcomes across polls and returns a summary only once no lead is pending anymore,
-// so the user gets one "finished" message per batch instead of one per poll.
-export const trackVerificationProgress = (
-  state: VerificationProgress,
-  leads: LeadVerification[]
-): { state: VerificationProgress; summary: VerificationSummary | null } => {
-  const finished = { ...state.finished }
-  for (const lead of leads) {
-    if (!state.pendingIds.has(lead.id)) continue
-    if (lead.emailVerificationStatus === 'VERIFIED') finished.verified += 1
-    else if (lead.emailVerificationStatus === 'INVALID') finished.invalid += 1
-    else if (lead.emailVerificationStatus === 'FAILED') finished.failed += 1
-  }
+const PROGRESS_STATES = {
+  PENDING: 'pending',
+  VERIFIED: 'verified',
+  INVALID: 'invalid',
+  FAILED: 'failed',
+} as const
 
-  const pendingIds = new Set(
-    leads.filter((lead) => lead.emailVerificationStatus === 'PENDING').map((lead) => lead.id)
+export const trackVerificationProgress = (state: VerificationProgress, leads: LeadVerification[]) =>
+  trackBatchProgress(
+    state,
+    leads,
+    (lead) => lead.emailVerificationStatus && PROGRESS_STATES[lead.emailVerificationStatus]
   )
-  const finishedCount = finished.verified + finished.invalid + finished.failed
-
-  if (pendingIds.size === 0 && finishedCount > 0) {
-    return { state: emptyVerificationProgress(), summary: finished }
-  }
-  return { state: { pendingIds, finished }, summary: null }
-}

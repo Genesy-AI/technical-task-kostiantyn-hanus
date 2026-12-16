@@ -68,12 +68,15 @@ const apiMutationsOptions = (queryClient: QueryClient) =>
             jobTitle: null,
             countryCode: null,
             companyName: null,
+            companyWebsite: null,
             phoneNumber: null,
             yearsAtCompany: null,
             linkedinUrl: null,
             message: null,
             emailVerified: null,
             emailVerificationStatus: null,
+            phoneEnrichmentStatus: null,
+            phoneEnrichmentSteps: null,
             ...input,
           }
           const newLeads: ApiOutput<typeof api.leads.getMany> = [...(previousValue ?? []), newLead]

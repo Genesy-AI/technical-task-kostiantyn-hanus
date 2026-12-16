@@ -1,3 +1,4 @@
+import { normalizeWebsite } from '../phoneEnrichment/companyWebsite'
 import { normalizeCountryCode } from './countryCodes'
 
 export interface ImportLead {
@@ -7,6 +8,7 @@ export interface ImportLead {
   jobTitle: string | null
   countryCode: string | null
   companyName: string | null
+  companyWebsite: string | null
   phoneNumber: string | null
   yearsAtCompany: number | null
   linkedinUrl: string | null
@@ -20,7 +22,7 @@ const parseText = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() ? value.trim() : null
 
 // Digits with common separators and an optional "x123" extension. Stored as written.
-const parsePhoneNumber = (value: unknown): string | null => {
+export const parsePhoneNumber = (value: unknown): string | null => {
   const phone = parseText(value)
   if (!phone || !/^\+?[\d\s().-]+(x\d+)?$/i.test(phone)) return null
   return phone.replace(/x.*$/i, '').replace(/\D/g, '').length >= 7 ? phone : null
@@ -53,6 +55,7 @@ const OPTIONAL_FIELD_PARSERS: { [K in keyof OptionalLeadFields]: (value: unknown
     jobTitle: parseText,
     countryCode: normalizeCountryCode,
     companyName: parseText,
+    companyWebsite: normalizeWebsite,
     phoneNumber: parsePhoneNumber,
     yearsAtCompany: parseYearsAtCompany,
     linkedinUrl: parseLinkedinUrl,

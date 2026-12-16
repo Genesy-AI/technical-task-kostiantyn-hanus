@@ -47,6 +47,21 @@ const parseLinkedinUrl = (value: string): ParseResult<string> => {
   }
 }
 
+const DOMAIN = /^([a-z\d]([a-z\d-]*[a-z\d])?\.)+[a-z][a-z\d-]*[a-z\d]$/
+
+// Stored as a bare domain: "https://www.acme.com/about" becomes "acme.com".
+const parseCompanyWebsite = (value: string): ParseResult<string> => {
+  const warning = `Company website "${value}" is not valid and will be left blank`
+  try {
+    const url = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(value) ? value : `https://${value}`)
+    const isHttp = url.protocol === 'https:' || url.protocol === 'http:'
+    const hostname = url.hostname.replace(/^www\./, '')
+    return isHttp && DOMAIN.test(hostname) ? { value: hostname } : { warning }
+  } catch {
+    return { warning }
+  }
+}
+
 // Every field that can be imported from CSV and used in message templates.
 // Adding an entry here makes it available in both places. Keep entries of a group together.
 export const LEAD_FIELDS: readonly LeadField[] = [
@@ -61,6 +76,7 @@ export const LEAD_FIELDS: readonly LeadField[] = [
   },
   { key: 'jobTitle', label: 'Job title', group: 'Company' },
   { key: 'companyName', label: 'Company name', group: 'Company' },
+  { key: 'companyWebsite', label: 'Company website', group: 'Company', parse: parseCompanyWebsite },
   { key: 'yearsAtCompany', label: 'Years at company', group: 'Company', parse: parseYearsAtCompany },
   { key: 'email', label: 'Email', group: 'Contact', required: true },
   { key: 'phoneNumber', label: 'Phone number', group: 'Contact', parse: parsePhoneNumber },
