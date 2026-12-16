@@ -2,18 +2,12 @@ export type LeadsVerifyEmailsInput = {
   leadIds: number[]
 }
 
+// Verification runs in the background; poll the leads for `emailVerificationStatus`.
 export type LeadsVerifyEmailsOutput = {
-  success: boolean
-  verifiedCount: number
-  results: Array<{
-    leadId: number
-    emailVerified: boolean | null
-  }>
+  startedCount: number
   errors: Array<{
     leadId: number
     leadName: string
     error: string
   }>
 }
-
-

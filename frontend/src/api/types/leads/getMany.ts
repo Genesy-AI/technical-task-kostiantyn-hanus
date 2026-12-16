@@ -1,3 +1,5 @@
+import type { EmailVerificationStatus } from '../../../utils/emailVerification'
+
 export type LeadsGetManyInput = undefined
 
 export type LeadsGetManyOutput = {
@@ -12,4 +14,5 @@ export type LeadsGetManyOutput = {
   companyName: string | null
   message: string | null
   emailVerified: boolean | null
+  emailVerificationStatus: EmailVerificationStatus | null
 }[]

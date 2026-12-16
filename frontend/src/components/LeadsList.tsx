@@ -1,7 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FC, useState } from 'react'
+import { FC, useEffect, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import { api } from '../api'
+import {
+  emptyVerificationProgress,
+  getEmailVerificationBadge,
+  hasPendingVerification,
+  trackVerificationProgress,
+} from '../utils/emailVerification'
 import { MessageTemplateModal } from './MessageTemplateModal'
 import { CsvImportModal } from './CsvImportModal'
 
@@ -16,8 +22,28 @@ export const LeadsList: FC = () => {
     queryKey: ['leads', 'getMany'],
     queryFn: async () => api.leads.getMany(),
     retry: false,
+    // Email verification runs in the background: poll while any lead is still pending.
+    refetchInterval: (query) => (hasPendingVerification(query.state.data) ? 2000 : false),
   })
-  
+
+  // Report the outcome once, when every lead of the running verification batch has finished.
+  const verificationProgress = useRef(emptyVerificationProgress())
+  useEffect(() => {
+    if (!leads.data) return
+    const { state, summary } = trackVerificationProgress(verificationProgress.current, leads.data)
+    verificationProgress.current = state
+    if (!summary) return
+
+    const parts = [
+      summary.verified && `${summary.verified} verified`,
+      summary.invalid && `${summary.invalid} invalid`,
+      summary.failed && `${summary.failed} failed`,
+    ].filter(Boolean)
+    const message = `Email verification finished: ${parts.join(', ')}`
+    if (summary.failed > 0) toast.error(message)
+    else toast.success(message)
+  }, [leads.data])
+
 
   const deleteLeadsMutation = useMutation({
     mutationFn: async (ids: number[]) => api.leads.deleteMany({ ids }),
@@ -40,13 +66,17 @@ export const LeadsList: FC = () => {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['leads', 'getMany'] })
       setIsEnrichDropdownOpen(false)
-      toast.success(
-        data.verifiedCount === 1
-          ? `Verified ${data.verifiedCount} email`
-          : `Verified ${data.verifiedCount} emails`
-      )
+      if (data.startedCount > 0) {
+        toast.success(
+          data.startedCount === 1 ? 'Verifying 1 email…' : `Verifying ${data.startedCount} emails…`
+        )
+      }
+      for (const failure of data.errors) {
+        toast.error(`Could not start verification for ${failure.leadName}: ${failure.error}`)
+      }
     },
     onError: () => {
+      setIsEnrichDropdownOpen(false)
       toast.error('Failed to verify emails. Please try again.')
     }
   })
@@ -149,7 +179,8 @@ export const LeadsList: FC = () => {
                     </button>
                     <button
                       onClick={() => verifyEmailsMutation.mutate(selectedLeads)}
-                      className="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors"
+                      disabled={verifyEmailsMutation.isPending}
+                      className="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                     >
                       <div className="flex items-center">
                         <svg className="mr-3 h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -264,7 +295,16 @@ export const LeadsList: FC = () => {
                     </div>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="text-sm text-gray-900">{lead.email || '-'} {lead.emailVerified === null ? '❓' : lead.emailVerified ? '✅' : '❌'}</div>
+                    <div className="text-sm text-gray-900">
+                      {lead.email || '-'}{' '}
+                      <span
+                        title={getEmailVerificationBadge(lead).label}
+                        aria-label={getEmailVerificationBadge(lead).label}
+                        className={lead.emailVerificationStatus === 'PENDING' ? 'inline-block animate-pulse' : undefined}
+                      >
+                        {getEmailVerificationBadge(lead).icon}
+                      </span>
+                    </div>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     <div className="text-sm text-gray-900">{lead.jobTitle || '-'}</div>
