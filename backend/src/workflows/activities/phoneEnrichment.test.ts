@@ -51,6 +51,21 @@ describe('savePhoneEnrichment', () => {
     })
   })
 
+  it('names the provider as the source only when its phone was stored', async () => {
+    const found = { status: 'FOUND' as const, steps: [{ provider: 'orion' as const, outcome: 'FOUND' as const }], phone: '5551234567' }
+    const getSteps = async (id: number) =>
+      (await db.prisma.lead.findUnique({ where: { id } }))?.phoneEnrichmentSteps
+    const imported = await db.prisma.lead.create({ data: { ...person, phoneNumber: '111-111-1111' } })
+    const blank = await db.prisma.lead.create({ data: person })
+
+    await savePhoneEnrichment(imported.id, found)
+    await savePhoneEnrichment(blank.id, found)
+    await savePhoneEnrichment(blank.id, found) // Temporal may run the same activity twice.
+
+    expect(await getSteps(imported.id)).toEqual([])
+    expect(await getSteps(blank.id)).toEqual(found.steps)
+  })
+
   it('ignores a lead that was deleted', async () => {
     await expect(
       savePhoneEnrichment(999, { status: 'FOUND', steps: [], phone: '5551234567' })
@@ -59,6 +74,11 @@ describe('savePhoneEnrichment', () => {
 })
 
 describe('lookupPhone', () => {
+  it('does not call the provider when the lead got a phone in the meantime', async () => {
+    const { id } = await db.prisma.lead.create({ data: { ...person, phoneNumber: '111-111-1111' } })
+    expect(await lookupPhone('astra', id)).toEqual({ outcome: 'ALREADY_HAS_PHONE' })
+  })
+
   it('does not retry when the lead was deleted', async () => {
     await expect(lookupPhone('astra', 999)).rejects.toMatchObject({ nonRetryable: true })
   })

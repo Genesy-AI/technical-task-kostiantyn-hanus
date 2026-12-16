@@ -2,7 +2,7 @@ import { ApplicationFailure } from '@temporalio/common'
 import { CountryCode, getCountryCallingCode, isSupportedCountry } from 'libphonenumber-js'
 import { parsePhoneNumber } from '../utils/leadImport'
 import { resolveCompanyWebsite } from './companyWebsite'
-import { PHONE_PROVIDERS, PhoneLookupResult, PhoneProviderId } from './config'
+import { PHONE_PROVIDER_ERROR, PHONE_PROVIDERS, PhoneLookupResult, PhoneProviderId } from './config'
 
 const BASE_URL = 'https://api.enginy.ai/api/tmp'
 
@@ -66,6 +66,9 @@ const PROVIDERS: Record<PhoneProviderId, PhoneProvider> = {
   },
 }
 
+// Waiting longer than this for one provider is worse than asking the next one.
+const MAX_RETRY_AFTER_MS = 60_000
+
 const getRetryAfterMs = (response: Response): number | undefined => {
   const value = response.headers.get('Retry-After')
   if (!value) return undefined
@@ -87,7 +90,7 @@ export async function lookupPhoneWithProvider(
   const keyName = `${id.toUpperCase()}_API_KEY`
   const apiKey = process.env[keyName]
   if (!apiKey) {
-    throw ApplicationFailure.nonRetryable(`not configured (${keyName} is missing)`)
+    throw ApplicationFailure.nonRetryable(`not configured (${keyName} is missing)`, PHONE_PROVIDER_ERROR)
   }
 
   const request = provider.buildRequest(lead, apiKey)
@@ -95,7 +98,8 @@ export async function lookupPhoneWithProvider(
 
   const toRetryableFailure = (error: unknown, fallback: string) =>
     ApplicationFailure.retryable(
-      error instanceof Error && error.name === 'TimeoutError' ? 'did not answer in time' : fallback
+      error instanceof Error && error.name === 'TimeoutError' ? 'did not answer in time' : fallback,
+      PHONE_PROVIDER_ERROR
     )
 
   let response: Response
@@ -111,10 +115,12 @@ export async function lookupPhoneWithProvider(
   }
 
   if (!response.ok) {
+    const retryAfterMs = response.status === 429 ? getRetryAfterMs(response) : undefined
     throw ApplicationFailure.create({
       message: `responded with ${response.status}`,
-      nonRetryable: !isTransientStatus(response.status),
-      nextRetryDelay: response.status === 429 ? getRetryAfterMs(response) : undefined,
+      type: PHONE_PROVIDER_ERROR,
+      nonRetryable: !isTransientStatus(response.status) || (retryAfterMs ?? 0) > MAX_RETRY_AFTER_MS,
+      nextRetryDelay: retryAfterMs,
     })
   }
 

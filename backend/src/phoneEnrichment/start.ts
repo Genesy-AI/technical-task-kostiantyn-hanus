@@ -14,29 +14,35 @@ export async function startPhoneEnrichment(
   client: Client,
   leadIds: number[]
 ): Promise<StartPhoneEnrichmentResult | null> {
-  const leads = await prisma.lead.findMany({ where: { id: { in: leadIds } } })
-  if (leads.length === 0) return null
-
-  const leadsToEnrich = leads.filter((lead) => !lead.phoneNumber)
-
-  // Mark as pending before starting, so the UI shows progress right away. Leads already pending keep
+  // Claim the leads before starting, so the UI shows progress right away. Leads already pending keep
   // their progress. SQL "!=" never matches NULL, hence the explicit null case.
-  await prisma.lead.updateMany({
+  const claimed = await prisma.lead.updateManyAndReturn({
     where: {
-      id: { in: leadsToEnrich.map((lead) => lead.id) },
-      OR: [{ phoneEnrichmentStatus: null }, { phoneEnrichmentStatus: { not: 'PENDING' } }],
+      id: { in: leadIds },
+      AND: [
+        { OR: [{ phoneNumber: null }, { phoneNumber: '' }] },
+        { OR: [{ phoneEnrichmentStatus: null }, { phoneEnrichmentStatus: { not: 'PENDING' } }] },
+      ],
     },
     data: { phoneEnrichmentStatus: 'PENDING', phoneEnrichmentSteps: [] },
+    select: { id: true },
   })
+  const claimedIds = new Set(claimed.map((lead) => lead.id))
+
+  const leads = await prisma.lead.findMany({ where: { id: { in: leadIds } } })
+  if (leads.length === 0) return null
+  const leadsToEnrich = leads.filter((lead) => !lead.phoneNumber)
 
   const starts = await Promise.allSettled(
     leadsToEnrich.map((lead) =>
       client.workflow.start(enrichPhoneWorkflow, {
         taskQueue: 'myQueue',
-        // One enrichment per lead at a time: a repeated request joins the running workflow. Pending
-        // leads are started too, so one whose workflow was lost recovers on the next request.
+        // The fixed ID allows only one enrichment per lead at a time.
         workflowId: `enrich-phone-${lead.id}`,
-        workflowIdConflictPolicy: 'USE_EXISTING',
+        // A lead we did not claim is being enriched: join that run, or replace it if it was lost.
+        // A lead we claimed has no run, or one that saved its result and is just closing. Joining
+        // that one would leave the lead pending forever, so end it and start a new run.
+        workflowIdConflictPolicy: claimedIds.has(lead.id) ? 'TERMINATE_EXISTING' : 'USE_EXISTING',
         args: [{ leadId: lead.id }],
       })
     )

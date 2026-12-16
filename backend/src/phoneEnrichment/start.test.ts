@@ -37,7 +37,8 @@ describe('startPhoneEnrichment', () => {
     expect(startWorkflow).toHaveBeenCalledTimes(1)
     expect(startWorkflow.mock.calls[0][1]).toMatchObject({
       workflowId: `enrich-phone-${id}`,
-      workflowIdConflictPolicy: 'USE_EXISTING',
+      // The previous run already saved its result, so it may only be closing: replace it, don't join it.
+      workflowIdConflictPolicy: 'TERMINATE_EXISTING',
       args: [{ leadId: id }],
     })
     expect(await getLead(id)).toMatchObject({ phoneEnrichmentStatus: 'PENDING', phoneEnrichmentSteps: [] })
@@ -51,6 +52,15 @@ describe('startPhoneEnrichment', () => {
     expect((await getLead(id))?.phoneEnrichmentStatus).toBeNull()
   })
 
+  it('lets only one of two simultaneous requests replace a run', async () => {
+    const { id } = await createLead({ phoneEnrichmentStatus: 'NO_DATA' })
+
+    await Promise.all([run([id]), run([id])])
+
+    const policies = startWorkflow.mock.calls.map(([, options]) => options.workflowIdConflictPolicy)
+    expect(policies.sort()).toEqual(['TERMINATE_EXISTING', 'USE_EXISTING'])
+  })
+
   it('keeps the progress of a running lead but still calls start, so a stuck lead recovers', async () => {
     const steps = [{ provider: 'orion', outcome: 'RUNNING' }]
     const { id } = await createLead({ phoneEnrichmentStatus: 'PENDING', phoneEnrichmentSteps: steps })
@@ -58,6 +68,7 @@ describe('startPhoneEnrichment', () => {
     await run([id])
 
     expect(startWorkflow).toHaveBeenCalledTimes(1)
+    expect(startWorkflow.mock.calls[0][1]).toMatchObject({ workflowIdConflictPolicy: 'USE_EXISTING' })
     expect((await getLead(id))?.phoneEnrichmentSteps).toEqual(steps)
   })
 

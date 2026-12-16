@@ -4,7 +4,7 @@ import { TestWorkflowEnvironment } from '@temporalio/testing'
 import { ApplicationFailure } from '@temporalio/common'
 import { Worker } from '@temporalio/worker'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { PHONE_PROVIDERS, PhoneLookupResult, PhoneProviderId } from '../phoneEnrichment/config'
+import { PHONE_PROVIDER_ERROR, PHONE_PROVIDERS, PhoneLookupResult, PhoneProviderId } from '../phoneEnrichment/config'
 import { enrichPhoneWorkflow, verifyEmailWorkflow } from './workflows'
 import type { EmailVerificationStatus } from './types'
 
@@ -90,13 +90,13 @@ describe('enrichPhoneWorkflow', () => {
   const notFound = async (): Promise<PhoneLookupResult> => ({ outcome: 'NOT_FOUND' })
   const found = async (): Promise<PhoneLookupResult> => ({ outcome: 'FOUND', phone: '5551234567' })
   const unavailable = async (): Promise<PhoneLookupResult> => {
-    throw new Error('responded with 500')
+    throw ApplicationFailure.retryable('responded with 500', PHONE_PROVIDER_ERROR)
   }
 
   // Runs real workers on the real provider queues; only the provider answers are faked.
   const enrich = async (
     providers: Record<PhoneProviderId, () => Promise<PhoneLookupResult>>,
-    startTwice = false
+    { startTwice = false, savePhone = async () => {} }: { startTwice?: boolean; savePhone?: () => Promise<void> } = {}
   ) => {
     const calls: PhoneProviderId[] = []
     const saves: any[] = []
@@ -108,8 +108,9 @@ describe('enrichPhoneWorkflow', () => {
       taskQueue,
       workflowsPath: path.join(__dirname, 'index.ts'),
       activities: {
-        savePhoneEnrichment: async (_leadId: number, result: unknown) => {
+        savePhoneEnrichment: async (_leadId: number, result: any) => {
           saves.push(result)
+          if (result.phone) await savePhone()
         },
       },
     })
@@ -205,8 +206,47 @@ describe('enrichPhoneWorkflow', () => {
     expect(calls).toEqual(['orion', 'astra', 'nimbus'])
   }, 30_000)
 
+  it('stops without asking more providers when the lead already has a phone', async () => {
+    const { status, calls, last } = await enrich({
+      orion: notFound,
+      astra: async () => ({ outcome: 'ALREADY_HAS_PHONE' }),
+      nimbus: found,
+    })
+
+    expect(status).toBe('FOUND')
+    expect(calls).toEqual(['orion', 'astra'])
+    expect(last).toEqual({ status: 'FOUND', steps: [{ provider: 'orion', outcome: 'NOT_FOUND' }] })
+  }, 30_000)
+
+  it('does not blame the provider when a found phone cannot be saved', async () => {
+    let calls = 0
+    const run = enrich(
+      { orion: async () => (calls++, found()), astra: found, nimbus: found },
+      {
+        savePhone: async () => {
+          throw ApplicationFailure.nonRetryable('database is locked')
+        },
+      }
+    )
+
+    await expect(run).rejects.toThrow('Workflow execution failed')
+    expect(calls).toBe(1)
+  }, 30_000)
+
+  it('hides internal error details from the user', async () => {
+    const { last } = await enrich({
+      orion: async () => {
+        throw ApplicationFailure.nonRetryable('/srv/app/db.ts: secret path')
+      },
+      astra: notFound,
+      nimbus: notFound,
+    })
+
+    expect(last.steps[0]).toEqual({ provider: 'orion', outcome: 'ERROR', reason: 'unexpected error' })
+  }, 30_000)
+
   it('joins the running workflow when started twice for the same lead', async () => {
-    const { calls, runIds } = await enrich({ orion: found, astra: found, nimbus: found }, true)
+    const { calls, runIds } = await enrich({ orion: found, astra: found, nimbus: found }, { startTwice: true })
 
     expect(runIds[0]).toBe(runIds[1])
     expect(calls).toEqual(['orion'])

@@ -1,8 +1,9 @@
-import { ActivityFailure, ApplicationFailure, proxyActivities } from '@temporalio/workflow'
-import { PHONE_PROVIDERS } from '../phoneEnrichment/config'
+import { ActivityFailure, ApplicationFailure, proxyActivities, TimeoutFailure } from '@temporalio/workflow'
+import { PHONE_PROVIDER_ERROR, PHONE_PROVIDERS } from '../phoneEnrichment/config'
 import type {
   PhoneEnrichmentStatus,
   PhoneEnrichmentStep,
+  PhoneLookupResult,
   PhoneProviderConfig,
 } from '../phoneEnrichment/config'
 import type * as activities from './activities'
@@ -55,6 +56,11 @@ const lookupPhoneOn = ({ taskQueue, timeoutMs }: PhoneProviderConfig) =>
     },
   }).lookupPhone
 
+const describeFailure = ({ cause }: ActivityFailure): string => {
+  if (cause instanceof ApplicationFailure && cause.type === PHONE_PROVIDER_ERROR) return cause.message
+  return cause instanceof TimeoutFailure ? 'timed out' : 'unexpected error'
+}
+
 // Asks each provider in turn and stops at the first phone number. A provider that keeps failing
 // does not stop the run, but then "nothing found" is reported as FAILED rather than NO_DATA.
 export async function enrichPhoneWorkflow({ leadId }: { leadId: number }): Promise<PhoneEnrichmentStatus> {
@@ -66,19 +72,26 @@ export async function enrichPhoneWorkflow({ leadId }: { leadId: number }): Promi
       steps: [...steps, { provider: provider.id, outcome: 'RUNNING' }],
     })
 
+    // Only the lookup may fail here. A failed save below is not the provider's fault.
+    let result: PhoneLookupResult
     try {
-      const result = await lookupPhoneOn(provider)(provider.id, leadId)
-      if (result.outcome === 'FOUND') {
-        steps.push({ provider: provider.id, outcome: 'FOUND' })
-        await savePhoneEnrichment(leadId, { status: 'FOUND', steps, phone: result.phone })
-        return 'FOUND'
-      }
-      steps.push({ provider: provider.id, ...result })
+      result = await lookupPhoneOn(provider)(provider.id, leadId)
     } catch (error) {
       if (!(error instanceof ActivityFailure)) throw error
-      const reason = error.cause instanceof ApplicationFailure ? error.cause.message : 'timed out'
-      steps.push({ provider: provider.id, outcome: 'ERROR', reason })
+      steps.push({ provider: provider.id, outcome: 'ERROR', reason: describeFailure(error) })
+      continue
     }
+
+    if (result.outcome === 'ALREADY_HAS_PHONE') {
+      await savePhoneEnrichment(leadId, { status: 'FOUND', steps })
+      return 'FOUND'
+    }
+    if (result.outcome === 'FOUND') {
+      steps.push({ provider: provider.id, outcome: 'FOUND' })
+      await savePhoneEnrichment(leadId, { status: 'FOUND', steps, phone: result.phone })
+      return 'FOUND'
+    }
+    steps.push({ provider: provider.id, ...result })
   }
 
   const status = steps.some((step) => step.outcome === 'ERROR') ? 'FAILED' : 'NO_DATA'

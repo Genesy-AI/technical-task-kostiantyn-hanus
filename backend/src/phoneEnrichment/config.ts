@@ -20,7 +20,12 @@ export interface PhoneEnrichmentStep {
   reason?: string
 }
 
+// Type of failures whose message is written for users. Any other error message stays internal.
+export const PHONE_PROVIDER_ERROR = 'PhoneProviderError'
+
 export type PhoneLookupResult =
   | { outcome: 'FOUND'; phone: string }
   | { outcome: 'NOT_FOUND' }
   | { outcome: 'SKIPPED'; reason: string }
+  // Someone else, such as a CSV import, set a phone while the workflow was running.
+  | { outcome: 'ALREADY_HAS_PHONE' }

@@ -144,6 +144,11 @@ describe('errors', () => {
     await expect(lookupPhoneWithProvider('astra', lead)).rejects.toMatchObject({ nextRetryDelay: undefined })
   })
 
+  it('gives up on a provider that asks to wait longer than a minute', async () => {
+    respond('', { status: 429, headers: { 'Retry-After': '86400' } })
+    await expect(lookupPhoneWithProvider('astra', lead)).rejects.toMatchObject({ nonRetryable: true })
+  })
+
   it('retries timeouts, network errors and unreadable bodies with a readable message', async () => {
     fetchMock.mockRejectedValueOnce(new DOMException('aborted', 'TimeoutError'))
     await expect(lookupPhoneWithProvider('orion', lead)).rejects.toMatchObject({
