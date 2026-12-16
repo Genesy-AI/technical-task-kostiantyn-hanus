@@ -69,6 +69,7 @@ John,Doe,john.doe@example.com,Developer,US,Tech Corp`
       companyName: 'Tech Corp',
       isValid: true,
       errors: [],
+      warnings: [],
       rowIndex: 2,
     })
   })
@@ -265,5 +266,70 @@ describe('parseCsv country code validation', () => {
     for (const lead of leads.filter((l) => l.isValid)) {
       expect(lead.countryCode === undefined || isValidCountryCode(lead.countryCode)).toBe(true)
     }
+  })
+})
+
+describe('parseCsv phone, years at company and LinkedIn fields', () => {
+  const header = 'firstName,lastName,email,phoneNumber,yearsAtCompany,linkedinUrl'
+  const parseRow = (values: string) => parseCsv(`${header}\nAda,Lovelace,ada@example.com,${values}`)[0]
+
+  it('should parse the new fields', () => {
+    expect(parseRow('+1-280-754-0462x2154,4,https://www.linkedin.com/in/ada')).toMatchObject({
+      phoneNumber: '+1-280-754-0462x2154',
+      yearsAtCompany: 4,
+      linkedinUrl: 'https://www.linkedin.com/in/ada',
+      isValid: true,
+      warnings: [],
+    })
+  })
+
+  it('should accept spaced and differently cased headers', () => {
+    const [lead] = parseCsv(
+      'First Name,Last Name,Email,Phone Number,Years at Company,LinkedIn URL\nAda,Lovelace,ada@example.com,555-123-4567,3,linkedin.com/in/ada'
+    )
+    expect(lead).toMatchObject({
+      phoneNumber: '555-123-4567',
+      yearsAtCompany: 3,
+      linkedinUrl: 'https://linkedin.com/in/ada',
+    })
+  })
+
+  it('should keep 0 years', () => {
+    expect(parseRow(',0,').yearsAtCompany).toBe(0)
+  })
+
+  it('should leave blank values undefined without warnings', () => {
+    const lead = parseRow(',,')
+    expect(lead.phoneNumber).toBeUndefined()
+    expect(lead.yearsAtCompany).toBeUndefined()
+    expect(lead.linkedinUrl).toBeUndefined()
+    expect(lead.warnings).toEqual([])
+  })
+
+  it('should drop invalid values with a warning and keep the lead valid', () => {
+    const lead = parseRow('3.47E+09,abc,javascript:alert(1)//linkedin.com/in/ada')
+    expect(lead.isValid).toBe(true)
+    expect(lead.errors).toEqual([])
+    expect(lead.warnings).toHaveLength(3)
+    expect(lead.phoneNumber).toBeUndefined()
+    expect(lead.yearsAtCompany).toBeUndefined()
+    expect(lead.linkedinUrl).toBeUndefined()
+  })
+
+  it.each(['-1', '81', '2.5'])('should reject %s years', (years) => {
+    expect(parseRow(`,${years},`).yearsAtCompany).toBeUndefined()
+  })
+
+  it.each([
+    'https://linkedin.com.evil.com/in/ada',
+    'https://linkedin.com@evil.com/in/ada',
+    'https://linkedin.com/company/acme',
+  ])('should reject LinkedIn URL %s', (url) => {
+    expect(parseRow(`,,${url}`).linkedinUrl).toBeUndefined()
+  })
+
+  it('should not read yearsInRole as years at company', () => {
+    const [lead] = parseCsv('firstName,lastName,email,yearsInRole\nAda,Lovelace,ada@example.com,5')
+    expect(lead.yearsAtCompany).toBeUndefined()
   })
 })

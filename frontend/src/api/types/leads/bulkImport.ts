@@ -6,12 +6,16 @@ export interface LeadsBulkImportInput {
     jobTitle?: string
     countryCode?: string
     companyName?: string
+    phoneNumber?: string
+    yearsAtCompany?: number
+    linkedinUrl?: string
   }[]
 }
 
 export interface LeadsBulkImportOutput {
   success: boolean
   importedCount: number
+  updatedCount: number
   duplicatesSkipped: number
   invalidLeads: number
   errors: Array<{

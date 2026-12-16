@@ -206,4 +206,53 @@ describe('generateMessageFromTemplate', () => {
       expect(result).toBe('Hi John 😊 from TechCorp 🚀!')
     })
   })
+
+  describe('phone, years at company and LinkedIn fields', () => {
+    const lead: Lead = {
+      firstName: 'Ada',
+      phoneNumber: '+1-280-754-0462x2154',
+      yearsAtCompany: 4,
+      linkedinUrl: 'https://www.linkedin.com/in/ada',
+    }
+
+    it('should replace the new fields', () => {
+      expect(generateMessageFromTemplate('{phoneNumber} / {yearsAtCompany} / {linkedinUrl}', lead)).toBe(
+        '+1-280-754-0462x2154 / 4 / https://www.linkedin.com/in/ada'
+      )
+    })
+
+    it('should treat 0 years as a value, not as missing', () => {
+      expect(generateMessageFromTemplate('{yearsAtCompany} years', { ...lead, yearsAtCompany: 0 })).toBe(
+        '0 years'
+      )
+    })
+
+    it.each(['phoneNumber', 'yearsAtCompany', 'linkedinUrl'] as const)(
+      'should throw when %s is missing',
+      (field) => {
+        expect(() => generateMessageFromTemplate(`{${field}}`, { ...lead, [field]: null })).toThrow(
+          `Missing required field: ${field}`
+        )
+      }
+    )
+  })
+
+  describe('values are inserted literally', () => {
+    it('should not interpret replacement patterns in values', () => {
+      expect(
+        generateMessageFromTemplate('At {companyName}', { firstName: 'A', companyName: 'Cash $& Co $1' })
+      ).toBe('At Cash $& Co $1')
+    })
+
+    it('should not expand placeholders found inside values', () => {
+      const lead: Lead = { firstName: 'A', companyName: '{email}', email: 'a@b.co' }
+      expect(generateMessageFromTemplate('{companyName} {email}', lead)).toBe('{email} a@b.co')
+    })
+
+    it('should not resolve inherited object properties as fields', () => {
+      expect(() => generateMessageFromTemplate('{toString}', fullLead)).toThrow(
+        'Unknown field in template: toString'
+      )
+    })
+  })
 })

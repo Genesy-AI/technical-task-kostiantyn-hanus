@@ -5,37 +5,35 @@ export interface Lead {
   jobTitle?: string | null
   companyName?: string | null
   countryCode?: string | null
+  phoneNumber?: string | null
+  yearsAtCompany?: number | null
+  linkedinUrl?: string | null
 }
 
 export function generateMessageFromTemplate(template: string, lead: Lead): string {
-  let message = template
+  const availableFields = new Map<string, string | number | null | undefined>([
+    ['firstName', lead.firstName],
+    ['lastName', lead.lastName],
+    ['email', lead.email],
+    ['jobTitle', lead.jobTitle],
+    ['companyName', lead.companyName],
+    ['countryCode', lead.countryCode],
+    ['phoneNumber', lead.phoneNumber],
+    ['yearsAtCompany', lead.yearsAtCompany],
+    ['linkedinUrl', lead.linkedinUrl],
+  ])
 
-  const availableFields = {
-    firstName: lead.firstName,
-    lastName: lead.lastName,
-    email: lead.email,
-    jobTitle: lead.jobTitle,
-    companyName: lead.companyName,
-    countryCode: lead.countryCode,
-  }
-
-  const templateVariables = template.match(/\{(\w+)\}/g) || []
-
-  for (const variable of templateVariables) {
-    const fieldName = variable.slice(1, -1)
-
-    if (fieldName in availableFields) {
-      const fieldValue = availableFields[fieldName as keyof typeof availableFields]
-
-      if (fieldValue === null || fieldValue === undefined || fieldValue === '') {
-        throw new Error(`Missing required field: ${fieldName}`)
-      }
-
-      message = message.replace(new RegExp(`\\{${fieldName}\\}`, 'g'), fieldValue)
-    } else {
+  // A single pass with a callback inserts values literally, even if they contain "$&" or "{email}".
+  return template.replace(/\{(\w+)\}/g, (_placeholder, fieldName: string) => {
+    if (!availableFields.has(fieldName)) {
       throw new Error(`Unknown field in template: ${fieldName}`)
     }
-  }
 
-  return message
+    const value = availableFields.get(fieldName)
+    if (value === null || value === undefined || value === '') {
+      throw new Error(`Missing required field: ${fieldName}`)
+    }
+
+    return String(value)
+  })
 }

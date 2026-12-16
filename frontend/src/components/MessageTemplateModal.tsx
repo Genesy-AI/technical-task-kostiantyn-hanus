@@ -3,12 +3,22 @@ import { createPortal } from 'react-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { api } from '../api'
+import { LEAD_FIELDS, LeadFieldKey } from '../utils/leadFields'
+import { filterFields, findOpenToken, getBestMatchIndex, replaceWithToken } from '../utils/templateEditing'
+import { FIELD_PICKER_LIST_ID, FieldPicker, getFieldOptionId } from './FieldPicker'
 
 interface MessageTemplateModalProps {
   isOpen: boolean
   onClose: () => void
   selectedLeadIds: number[]
   selectedLeadsCount: number
+}
+
+interface PickerState {
+  // Opened with the "Insert field" button, or by typing "{" in the template.
+  source: 'button' | 'typing'
+  query: string
+  activeIndex: number
 }
 
 export const MessageTemplateModal: FC<MessageTemplateModalProps> = ({
@@ -18,6 +28,7 @@ export const MessageTemplateModal: FC<MessageTemplateModalProps> = ({
   selectedLeadsCount,
 }) => {
   const [template, setTemplate] = useState('')
+  const [picker, setPicker] = useState<PickerState | null>(null)
   const [generationResult, setGenerationResult] = useState<{
     success: boolean
     generatedCount: number
@@ -61,6 +72,7 @@ export const MessageTemplateModal: FC<MessageTemplateModalProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (template.trim() && selectedLeadIds.length > 0) {
+      setPicker(null)
       setGenerationResult(null)
 
       generateMessagesMutation.mutate({
@@ -74,6 +86,7 @@ export const MessageTemplateModal: FC<MessageTemplateModalProps> = ({
     if (!generateMessagesMutation.isPending) {
       onClose()
       setTemplate('')
+      setPicker(null)
       setGenerationResult(null)
     }
   }, [generateMessagesMutation.isPending, onClose])
@@ -86,7 +99,7 @@ export const MessageTemplateModal: FC<MessageTemplateModalProps> = ({
 
   useEffect(() => {
     const handleEscapeKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
+      if (e.key === 'Escape' && isOpen && !e.defaultPrevented) {
         handleClose()
       }
     }
@@ -94,10 +107,6 @@ export const MessageTemplateModal: FC<MessageTemplateModalProps> = ({
     if (isOpen) {
       document.addEventListener('keydown', handleEscapeKey)
       document.body.style.overflow = 'hidden'
-
-      if (textareaRef.current) {
-        textareaRef.current.focus()
-      }
     }
 
     return () => {
@@ -106,20 +115,77 @@ export const MessageTemplateModal: FC<MessageTemplateModalProps> = ({
     }
   }, [isOpen, handleClose])
 
-  const availableFields = ['firstName', 'lastName', 'email', 'jobTitle', 'companyName', 'countryCode']
+  // Separate from the effect above, which can re-run while the user is typing in the field search.
+  useEffect(() => {
+    if (isOpen) textareaRef.current?.focus()
+  }, [isOpen])
 
-  const insertField = (field: string) => {
-    if (textareaRef.current) {
-      const textarea = textareaRef.current
-      const start = textarea.selectionStart
-      const end = textarea.selectionEnd
-      const newTemplate = template.substring(0, start) + `{${field}}` + template.substring(end)
-      setTemplate(newTemplate)
+  const pickerFields = picker ? filterFields(LEAD_FIELDS, picker.query) : []
 
-      setTimeout(() => {
-        textarea.focus()
-        textarea.setSelectionRange(start + field.length + 2, start + field.length + 2)
-      }, 0)
+  const openPicker = (source: PickerState['source'], query: string) => {
+    setPicker({ source, query, activeIndex: getBestMatchIndex(filterFields(LEAD_FIELDS, query), query) })
+  }
+
+  const handleTemplateChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const { value, selectionStart } = e.target
+    setTemplate(value)
+
+    // Typing "{" opens the picker; it then follows the token until it is closed or dismissed.
+    const token = findOpenToken(value, selectionStart)
+    if (token && (token.query === '' || picker?.source === 'typing')) {
+      openPicker('typing', token.query)
+    } else {
+      setPicker(null)
+    }
+  }
+
+  // Close the picker when the caret leaves the token it was opened for.
+  const handleTemplateSelect = (e: React.SyntheticEvent<HTMLTextAreaElement>) => {
+    const { value, selectionStart } = e.currentTarget
+    if (picker?.source === 'typing' && !findOpenToken(value, selectionStart)) setPicker(null)
+  }
+
+  const insertField = (key: LeadFieldKey) => {
+    const textarea = textareaRef.current
+    if (!textarea || !picker) return
+
+    const selection = { start: textarea.selectionStart, end: textarea.selectionEnd }
+    const token = picker.source === 'typing' ? findOpenToken(template, selection.start) : null
+    const { text, caret } = replaceWithToken(template, token ?? selection, key)
+    setTemplate(text)
+    setPicker(null)
+
+    setTimeout(() => {
+      textarea.focus()
+      textarea.setSelectionRange(caret, caret)
+    }, 0)
+  }
+
+  const handlePickerKeyDown = (e: React.KeyboardEvent) => {
+    if (!picker || e.nativeEvent.isComposing) return
+
+    if (e.key === 'Escape') {
+      // Also tells the modal's own Escape handler to stay open.
+      e.preventDefault()
+      setPicker(null)
+      textareaRef.current?.focus()
+      return
+    }
+
+    if (pickerFields.length === 0) {
+      // Enter in the search box must not submit the form.
+      if (e.key === 'Enter' && picker.source === 'button') e.preventDefault()
+      return
+    }
+
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      const step = e.key === 'ArrowDown' ? 1 : -1
+      const activeIndex = (picker.activeIndex + step + pickerFields.length) % pickerFields.length
+      setPicker({ ...picker, activeIndex })
+    } else if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
+      e.preventDefault()
+      insertField(pickerFields[picker.activeIndex].key)
     }
   }
 
@@ -156,33 +222,48 @@ export const MessageTemplateModal: FC<MessageTemplateModalProps> = ({
                 Message Template
               </label>
               <div className="space-y-3">
-                <div className="flex flex-wrap gap-2">
-                  <span className="text-sm text-gray-600">Insert field:</span>
-                  {availableFields.map((field) => (
-                    <button
-                      key={field}
-                      type="button"
-                      onClick={() => insertField(field)}
-                      className="px-2 py-1 text-xs bg-blue-100 text-blue-800 rounded hover:bg-blue-200 transition-colors"
-                    >
-                      {`{${field}}`}
-                    </button>
-                  ))}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => (picker?.source === 'button' ? setPicker(null) : openPicker('button', ''))}
+                  aria-expanded={picker?.source === 'button'}
+                  className="inline-flex items-center px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors"
+                >
+                  Insert field
+                </button>
                 <textarea
                   ref={textareaRef}
                   id="message-template"
                   value={template}
-                  onChange={(e) => setTemplate(e.target.value)}
+                  onChange={handleTemplateChange}
+                  onSelect={handleTemplateSelect}
+                  onKeyDown={handlePickerKeyDown}
+                  onMouseDown={() => picker?.source === 'button' && setPicker(null)}
+                  aria-autocomplete="list"
+                  aria-controls={picker ? FIELD_PICKER_LIST_ID : undefined}
+                  aria-activedescendant={
+                    picker && pickerFields[picker.activeIndex]
+                      ? getFieldOptionId(pickerFields[picker.activeIndex].key)
+                      : undefined
+                  }
                   placeholder="Enter your message template here. Use {fieldName} to insert dynamic values.&#10;&#10;Example: Hi {firstName}, I noticed you work at {companyName} as a {jobTitle}. Would you be interested in..."
                   className="w-full h-32 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 resize-none"
                   required
                 />
+                {picker && (
+                  <FieldPicker
+                    fields={pickerFields}
+                    activeIndex={picker.activeIndex}
+                    query={picker.query}
+                    showSearch={picker.source === 'button'}
+                    onQueryChange={(query) => openPicker('button', query)}
+                    onKeyDown={handlePickerKeyDown}
+                    onSelect={insertField}
+                  />
+                )}
               </div>
               <p className="mt-2 text-sm text-gray-500">
-                Use curly braces around field names (e.g., {`{firstName}`}) to insert dynamic values. If a
-                field is missing for a lead, an error will be shown and no message will be generated for that
-                lead.
+                Type {'{'} or use "Insert field" to add dynamic values (e.g., {`{firstName}`}). If a field is
+                missing for a lead, an error will be shown and no message will be generated for that lead.
               </p>
             </div>
 

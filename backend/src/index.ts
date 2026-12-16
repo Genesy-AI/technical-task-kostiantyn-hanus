@@ -2,7 +2,8 @@ import express, { Request, Response } from 'express'
 import { Connection, Client } from '@temporalio/client'
 import { verifyEmailWorkflow } from './workflows'
 import { generateMessageFromTemplate } from './utils/messageGenerator'
-import { isAcceptableCountryCode, normalizeCountryCode } from './utils/countryCodes'
+import { isAcceptableCountryCode } from './utils/countryCodes'
+import { getBlankFieldUpdates, isSameEmail, normalizeLead } from './utils/leadImport'
 import { runTemporalWorker } from './worker'
 import { prisma } from './db'
 const app = express()
@@ -211,31 +212,44 @@ app.post('/leads/bulk', async (req: Request, res: Response) => {
       },
     })
 
-    const leadKeys = new Set(
-      existingLeads.map((lead) => `${lead.firstName.toLowerCase()}_${(lead.lastName || '').toLowerCase()}`)
-    )
+    const getNameKey = (lead: { firstName: string; lastName: string }) =>
+      `${lead.firstName.trim().toLowerCase()}_${lead.lastName.trim().toLowerCase()}`
 
-    const uniqueLeads = validLeads.filter((lead) => {
-      const key = `${lead.firstName.toLowerCase()}_${lead.lastName.toLowerCase()}`
-      return !leadKeys.has(key)
-    })
+    const existingLeadsByName = new Map<string, typeof existingLeads>()
+    for (const lead of existingLeads) {
+      const key = getNameKey(lead)
+      existingLeadsByName.set(key, [...(existingLeadsByName.get(key) ?? []), lead])
+    }
 
     let importedCount = 0
+    let updatedCount = 0
+    let duplicatesSkipped = 0
     const errors: Array<{ lead: any; error: string }> = []
 
-    for (const lead of uniqueLeads) {
+    for (const lead of validLeads) {
       try {
-        await prisma.lead.create({
-          data: {
-            firstName: lead.firstName.trim(),
-            lastName: lead.lastName.trim(),
-            email: lead.email.trim(),
-            jobTitle: lead.jobTitle ? lead.jobTitle.trim() : null,
-            countryCode: normalizeCountryCode(lead.countryCode),
-            companyName: lead.companyName ? lead.companyName.trim() : null,
-          },
-        })
-        importedCount++
+        const incoming = normalizeLead(lead)
+        const sameNameLeads = existingLeadsByName.get(getNameKey(incoming))
+
+        if (!sameNameLeads) {
+          await prisma.lead.create({ data: incoming })
+          importedCount++
+          continue
+        }
+
+        // A name alone is too weak to identify a person, so only fill blanks when the email matches too.
+        const existing = sameNameLeads.find((candidate) => isSameEmail(candidate.email, incoming.email))
+        const updates = existing ? getBlankFieldUpdates(existing, incoming) : {}
+
+        if (!existing || Object.keys(updates).length === 0) {
+          duplicatesSkipped++
+          continue
+        }
+
+        await prisma.lead.update({ where: { id: existing.id }, data: updates })
+        // Keep the local copy current in case the same lead appears again in this import.
+        Object.assign(existing, updates)
+        updatedCount++
       } catch (error) {
         errors.push({
           lead: lead,
@@ -247,7 +261,8 @@ app.post('/leads/bulk', async (req: Request, res: Response) => {
     res.json({
       success: true,
       importedCount,
-      duplicatesSkipped: validLeads.length - uniqueLeads.length,
+      updatedCount,
+      duplicatesSkipped,
       invalidLeads: leads.length - validLeads.length,
       errors,
     })
