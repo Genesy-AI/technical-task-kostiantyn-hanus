@@ -12,6 +12,7 @@ export type LeadsGetManyOutput = {
   jobTitle: string | null
   countryCode: string | null
   companyName: string | null
+  companyWebsite: string | null
   phoneNumber: string | null
   yearsAtCompany: number | null
   linkedinUrl: string | null

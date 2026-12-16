@@ -4,6 +4,7 @@ export interface Lead {
   email?: string | null
   jobTitle?: string | null
   companyName?: string | null
+  companyWebsite?: string | null
   countryCode?: string | null
   phoneNumber?: string | null
   yearsAtCompany?: number | null
@@ -17,6 +18,7 @@ export function generateMessageFromTemplate(template: string, lead: Lead): strin
     ['email', lead.email],
     ['jobTitle', lead.jobTitle],
     ['companyName', lead.companyName],
+    ['companyWebsite', lead.companyWebsite],
     ['countryCode', lead.countryCode],
     ['phoneNumber', lead.phoneNumber],
     ['yearsAtCompany', lead.yearsAtCompany],

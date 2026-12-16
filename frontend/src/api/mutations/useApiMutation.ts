@@ -68,6 +68,7 @@ const apiMutationsOptions = (queryClient: QueryClient) =>
             jobTitle: null,
             countryCode: null,
             companyName: null,
+            companyWebsite: null,
             phoneNumber: null,
             yearsAtCompany: null,
             linkedinUrl: null,

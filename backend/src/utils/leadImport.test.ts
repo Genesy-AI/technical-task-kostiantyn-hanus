@@ -12,10 +12,16 @@ describe('normalizeLead', () => {
       jobTitle: null,
       countryCode: null,
       companyName: null,
+      companyWebsite: null,
       phoneNumber: null,
       yearsAtCompany: null,
       linkedinUrl: null,
     })
+  })
+
+  it('stores the company website as a bare domain', () => {
+    expect(normalizeLead({ ...base, companyWebsite: 'https://www.acme.com/about' }).companyWebsite).toBe('acme.com')
+    expect(normalizeLead({ ...base, companyWebsite: 'n/a' }).companyWebsite).toBeNull()
   })
 
   it('uppercases the country code', () => {

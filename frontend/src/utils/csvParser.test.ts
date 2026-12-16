@@ -333,3 +333,19 @@ describe('parseCsv phone, years at company and LinkedIn fields', () => {
     expect(lead.yearsAtCompany).toBeUndefined()
   })
 })
+
+describe('parseCsv company website', () => {
+  const parseWebsite = (value: string) =>
+    parseCsv(`firstName,lastName,email,Company Website\nAda,Lovelace,ada@example.com,${value}`)[0]
+
+  it.each(['acme.com', 'https://www.acme.com/about', 'WWW.ACME.COM'])('stores %s as a bare domain', (value) => {
+    expect(parseWebsite(value)).toMatchObject({ companyWebsite: 'acme.com', isValid: true, warnings: [] })
+  })
+
+  it('leaves an invalid website blank with a warning', () => {
+    const lead = parseWebsite('n/a')
+    expect(lead.companyWebsite).toBeUndefined()
+    expect(lead.isValid).toBe(true)
+    expect(lead.warnings).toEqual(['Company website "n/a" is not valid and will be left blank'])
+  })
+})
